@@ -130,7 +130,7 @@ class LCA:
         pass
 
 if __name__ == "__main__":
-    image = cv2.imread("test.png")
+    image = cv2.imread("Misc_2.png")
     image_lab = cv2.cvtColor(image, cv2.COLOR_BGR2Lab)
 
     detector = LCA(image_lab, 9)
