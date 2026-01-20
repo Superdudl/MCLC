@@ -1,9 +1,9 @@
 import numpy as np
-from numba import njit
 import cv2
 from skimage.util import random_noise
 import pydensecrf.densecrf as dcrf
 from pydensecrf.utils import unary_from_softmax
+from time import time
 
 class LCA:
     def __init__(self, image, n_clusters):
@@ -65,15 +65,15 @@ class LCA:
                 x_c, y_c = self.centers[c, 3], self.centers[c, 4]
                 h, w = self.image.shape[:2]
 
-                x_min, x_max = int(max(x_c - 2 * self.S, 0)), int(min(x_c + 2 * self.S, w))
-                y_min, y_max = int(max(y_c - 2 * self.S, 0)), int(min(y_c + 2 * self.S, h))
+                x_min, x_max = int(max(x_c - 2 * self.S_x, 0)), int(min(x_c + 2 * self.S_x, w))
+                y_min, y_max = int(max(y_c - 2 * self.S_y, 0)), int(min(y_c + 2 * self.S_y, h))
 
                 roi_img = np.float32(self.image[y_min:y_max, x_min:x_max])
 
                 D_c = np.sum((roi_img - self.centers[c, :3]) ** 2, axis=2)
 
                 yy, xx = np.mgrid[y_min:y_max, x_min:x_max].astype(np.float32)
-                D_s = (xx - x_c) ** 2 + (yy - y_c) ** 2
+                D_s = ((xx - x_c) / w) ** 2 + ((yy - y_c) / h) ** 2
 
                 self.distances[y_min:y_max, x_min:x_max, c] = np.sqrt(D_c / compactness_c**2 +
                                                                       D_s / (compactness_s ** 2))
@@ -103,7 +103,9 @@ class LCA:
         for iter in range(n_iters):
             print(f"TPM Iteration: {iter}")
             self.image = np.clip(random_noise(self.original_image, mode="salt", amount=0.05) * 255, 0 , 255).astype(np.uint8)
+            t1 = time()
             self.generate_clusters(LCA_iters, compactness_c, compactness_s)
+            print(f'Timer: {(time() - t1) * 1000}')
             tpm += self.probs
         tpm /= n_iters
 
@@ -116,22 +118,21 @@ class LCA:
         d = dcrf.DenseCRF2D(w, h, n_labels)
         d.setUnaryEnergy(unary)
 
-        d.addPairwiseBilateral(sxy=(80, 80), srgb=(13, 13, 13), rgbim=self.original_image, compat=3)
+        d.addPairwiseBilateral(sxy=(20, 20), srgb=(5, 5, 5), rgbim=self.original_image, compat=3)
         d.addPairwiseGaussian(sxy=(3, 3), compat=3)
 
         Q = d.inference(5)
         self.labels = np.argmax(Q, axis=0).reshape((h, w))
-
         # self.labels = np.argmax(tpm, axis=2)
-        self.labels = np.clip(np.float32(self.labels) / self.n_clusters * 255, 0, 255).astype(np.uint8)
-        cv2.imwrite('result.bmp', self.labels)
-        cv2.imshow('result', self.labels)
-        cv2.waitKey(0)
-        pass
+        return self.labels
 
 if __name__ == "__main__":
-    image = cv2.imread("Misc_2.png")
+    image = cv2.imread("images/Misc_2.png")
     image_lab = cv2.cvtColor(image, cv2.COLOR_BGR2Lab)
 
     detector = LCA(image_lab, 9)
-    detector.generate_tpm(10, 10, 1, 1)
+    labels = detector.generate_tpm(10, 10, 10, 200)
+    labels = np.clip(np.float32(labels) / detector.n_clusters * 255, 0, 255).astype(np.uint8)
+    cv2.imwrite('result.bmp', labels)
+    cv2.imshow('result', labels)
+    cv2.waitKey(0)
